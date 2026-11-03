@@ -23,9 +23,11 @@ instead.
 >   address and data cycles map onto the DBGR registers exactly as the I2C path does.
 > - **Learned on the hardware:** the entry only works at power-up, with KSI1/KSI2 on pull-ups
 >   (see [Reading the chip](#reading-the-chip)).
-> - **`write` works on this chip** for a single sector so far. Its erase and AAI word-program
->   commands are the ones `iteflash` uses, sent one word at a time instead of through iteflash's
->   "quick AAI" shortcut. See [Writing the chip](#writing-the-chip).
+> - **`write` has flashed a complete firmware upgrade on this chip.** On 2026-11-01 the EC was
+>   taken from `R1BHT82W` to `R1BHT86W` (10 sectors of 1 KB in the code area) and the laptop
+>   booted on the new firmware. Its erase and AAI word-program commands are the ones `iteflash`
+>   uses, sent one word at a time instead of through iteflash's "quick AAI" shortcut. See
+>   [Writing the chip](#writing-the-chip).
 >
 > [docs/PROTOCOL.md](docs/PROTOCOL.md) has all the evidence.
 
@@ -314,9 +316,23 @@ EPP tuning flags work on every command:
 
 ## Writing the chip
 
-> **Tested on the IT5261 (ThinkPad T14s Gen 1):** 8 data-area sectors erased, programmed and
-> verified in 1.8 s. A full-image write hasn't been done yet. Make a verified dump first (`verify`)
-> and keep it somewhere safe.
+> **Proven on the IT5261 (ThinkPad T14s Gen 1):** a complete firmware upgrade, `R1BHT82W` to
+> `R1BHT86W`, written on 2026-11-01. The new image differed from the chip in 10 code sectors;
+> `write` erased and programmed them in one pass, the read-back verify and the 30 s persistence
+> check both passed, and a power cycle brought the laptop up on the new firmware. Earlier runs
+> had programmed and erased back 8 blank code sectors and written 8 data-area sectors in 1.8 s.
+>
+> **Three sectors of this flash refuse to be erased, and a firmware write does not care.** On this
+> chip 0x3EC00, 0x3F000 and 0x3F400 reject the erase command outright: the status register keeps
+> write enable set and never goes busy, so the sector is simply never touched. No protection
+> register that would explain it has been found — the general banks at EC 0x20A0–0x20BF and the
+> fine-grained candidates at 0xF02037 and 0xF02057–0xF0205A all read 0 while the refusal stands.
+> It does not block a firmware write, because all three are in the EC data area (0x3B800 and up),
+> which `write` leaves alone by default and which the EC firmware rebuilds itself. The code area
+> below 0x3B800 erases and programs normally. If your image differs there, check whether the
+> difference matters before reaching for `--with-data-area`.
+>
+> Make a verified dump first (`verify`) and keep it somewhere safe.
 
 **Check the read path first.** `write` trusts its reads three times: the backup, the blank check
 after each erase and the read-back after each sector. Two `read` passes that agree only rule out
